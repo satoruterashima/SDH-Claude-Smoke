@@ -1,0 +1,125 @@
+name: Claude issue smoke test (disabled)
+
+on:
+  issue_comment:
+    types: [created]
+
+permissions: {}
+
+jobs:
+  preflight:
+    # Initial OFF. Enable only in a separately approved PR.
+    if: >-
+      false &&
+      github.repository == 'satoruterashima/SDH-Claude-Smoke' &&
+      github.actor == 'satoruterashima' &&
+      github.triggering_actor == 'satoruterashima' &&
+      github.event_name == 'issue_comment' &&
+      github.event.action == 'created' &&
+      github.event.issue.pull_request == null &&
+      github.event.issue.number == fromJSON(vars.SDH_V2_006_ISSUE_NUMBER || '0') &&
+      github.event.comment.body == '/claude-run-v2-006-approved' &&
+      github.run_attempt == 1 &&
+      vars.SDH_V2_006_AUTH_APPROVED == 'true' &&
+      vars.SDH_V2_006_COST_APPROVED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    steps:
+      - name: Check out approved default-branch code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Validate approved request
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
+        env:
+          ACTOR_ID: ${{ github.actor_id }}
+          TRIGGERING_ACTOR: ${{ github.triggering_actor }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          APPROVED_ISSUE_NUMBER: ${{ vars.SDH_V2_006_ISSUE_NUMBER }}
+          APPROVED_BODY_SHA256: ${{ vars.SDH_V2_006_BODY_SHA256 }}
+          APPROVED_MAIN_SHA: ${{ vars.SDH_V2_006_MAIN_SHA }}
+          AUTH_APPROVED: ${{ vars.SDH_V2_006_AUTH_APPROVED }}
+          COST_APPROVED: ${{ vars.SDH_V2_006_COST_APPROVED }}
+        with:
+          script: |
+            const { default: gate } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/claude-issue-smoke-gate.mjs`);
+            await gate({ github, context, core, env: process.env });
+
+  claude:
+    # Initial OFF. A successful preflight and separate activation are required.
+    if: >-
+      false &&
+      needs.preflight.result == 'success' &&
+      github.repository == 'satoruterashima/SDH-Claude-Smoke' &&
+      github.actor == 'satoruterashima' &&
+      github.triggering_actor == 'satoruterashima' &&
+      github.event_name == 'issue_comment' &&
+      github.event.action == 'created' &&
+      github.event.issue.pull_request == null &&
+      github.event.issue.number == fromJSON(vars.SDH_V2_006_ISSUE_NUMBER || '0') &&
+      github.event.comment.body == '/claude-run-v2-006-approved' &&
+      github.run_attempt == 1 &&
+      vars.SDH_V2_006_AUTH_APPROVED == 'true' &&
+      vars.SDH_V2_006_COST_APPROVED == 'true'
+    needs: preflight
+    concurrency:
+      group: claude-issue-smoke-${{ github.repository }}
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 27
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+      id-token: write
+    steps:
+      - name: Check out approved main SHA after concurrency wait
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ vars.SDH_V2_006_MAIN_SHA }}
+          persist-credentials: false
+      - name: Revalidate request immediately before Claude
+        id: regate
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
+        env:
+          ACTOR_ID: ${{ github.actor_id }}
+          TRIGGERING_ACTOR: ${{ github.triggering_actor }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          APPROVED_ISSUE_NUMBER: ${{ vars.SDH_V2_006_ISSUE_NUMBER }}
+          APPROVED_BODY_SHA256: ${{ vars.SDH_V2_006_BODY_SHA256 }}
+          APPROVED_MAIN_SHA: ${{ vars.SDH_V2_006_MAIN_SHA }}
+          AUTH_APPROVED: ${{ vars.SDH_V2_006_AUTH_APPROVED }}
+          COST_APPROVED: ${{ vars.SDH_V2_006_COST_APPROVED }}
+        with:
+          script: |
+            const { default: gate } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/claude-issue-smoke-gate.mjs`);
+            await gate({ github, context, core, env: process.env });
+      - name: Run official Claude Code Action
+        uses: anthropics/claude-code-action@4411a9e9b0283becf4b924f7bce360fd7756c78c # v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          base_branch: main
+          branch_prefix: claude/
+          allowed_bots: ''
+          allow_fork_prs: 'false'
+          track_progress: 'false'
+          show_full_output: 'false'
+          display_report: 'false'
+          claude_args: |
+            --permission-mode default
+            --max-turns 10
+            --allowedTools Read,Edit,Write
+          prompt: |
+            Use only the approved Issue-body snapshot below.
+            Create or edit only docs/SDH-V2-006-claude-smoke.md.
+            Do not change any other path, push to main, merge, deploy,
+            invoke Shell or external APIs, or use an API-key fallback.
+            Stop and report any conflict or missing permission.
+
+            Approved Issue body:
+            ${{ steps.regate.outputs.approved_body }}
