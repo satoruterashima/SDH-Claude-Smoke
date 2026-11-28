@@ -81,6 +81,18 @@ test("both jobs require explicit enablement and regate after concurrency", () =>
   assert.match(workflow, /github\.repository == 'satoruterashima\/SDH-Claude-Smoke'/u);
 });
 
+test("only the Claude job uses the protected Environment and OAuth Secret", () => {
+  const preflight = workflow.split(/^  preflight:\s*$/mu)[1]?.split(/^  claude:\s*$/mu)[0];
+  const claude = workflow.split(/^  claude:\s*$/mu)[1];
+  assert.ok(preflight && claude);
+  assert.doesNotMatch(preflight, /^    environment:|secrets\./mu);
+  assert.match(claude, /^    environment: claude-smoke\s*$/mu);
+  assert.equal((workflow.match(/^    environment:/gmu) ?? []).length, 1);
+  assert.equal((workflow.match(/secrets\.CLAUDE_CODE_OAUTH_TOKEN/gu) ?? []).length, 1);
+  assert.match(claude, /environment: claude-smoke[\s\S]*?Revalidate request immediately before Claude[\s\S]*?Run official Claude Code Action[\s\S]*?claude_code_oauth_token: \$\{\{ secrets\.CLAUDE_CODE_OAUTH_TOKEN \}\}/u);
+  assert.doesNotMatch(claude, /anthropic_api_key:|ANTHROPIC_API_KEY/u);
+});
+
 test("actual gate accepts only the approved snapshot", async () => {
   const result = await runGate();
   assert.equal(result.result, true);
