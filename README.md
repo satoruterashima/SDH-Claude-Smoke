@@ -2,7 +2,7 @@
 
 Public, non-sensitive sample for one Claude Code GitHub Actions smoke test.
 
-It contains no product code, internal history, credentials, or deployment configuration. The workflow is disabled until separately reviewed and approved.
+It contains no product code, internal history, credentials, or deployment configuration. The Claude jobs remain off while `SDH_V2_006_ENABLED` is unset or not `true`.
 
 ## Proposed test Issue
 
@@ -28,9 +28,10 @@ Do not modify workflows, agent rules, authentication, deployment, secrets, repos
 4. Confirm Claude Pro OAuth availability and remaining usage, disable or cap extra usage, and confirm GitHub billing controls. Standard GitHub-hosted runners on this public repository are generally free; other products and Claude usage need separate checks.
 5. Separately approve issuing an OAuth token with the official `claude setup-token` method. Store it as the GitHub Actions Secret `CLAUDE_CODE_OAUTH_TOKEN`. Never share its value in chat or logs.
 6. Create and approve one Issue. Set repository Variables `SDH_V2_006_ISSUE_NUMBER`, `SDH_V2_006_BODY_SHA256`, and `SDH_V2_006_MAIN_SHA` to its number, the exact UTF-8 body SHA-256, and the approved current `main` SHA. Set `SDH_V2_006_AUTH_APPROVED` and `SDH_V2_006_COST_APPROVED` to `true` only after those separate approvals.
-7. Separately review and merge a PR removing the two literal `false &&` guards. Reapprove and update the `main` SHA Variable after that merge. Confirm the Ruleset still protects `main`.
-8. After explicit approval for one execution, the repository owner posts `/claude-run-v2-006-approved` once. Do not rerun. Inspect the Run ID, Attempt, branch, commit, and changed paths. The official Action normally provides a PR creation link; create a Draft PR only after separate approval.
-9. Confirm the PR's latest head SHA, synthetic merge SHA, and `validate` result. Send the evidence for review. Disable the workflow again and review removal of no-longer-needed access.
+7. Separately review and merge the setup PR that adds the `SDH_V2_006_ENABLED` gate. Its ordinary PR CI rejects workflow changes by design; do not treat that failure as a pass. Any setup-only Ruleset exception needs separate CEO approval, a fixed PR head, and immediate restoration. Reapprove and update the `main` SHA Variable after the merge. Confirm the Rulesets still protect `main`.
+8. Keep `SDH_V2_006_ENABLED` unset until separately approving a single run. Set it to `true` only after the other Issue, SHA, authentication, and cost gates are ready. Set it back to `false` after the run and verify termination; changing a Variable does not cancel a running job.
+9. After explicit approval for one execution, the repository owner posts `/claude-run-v2-006-approved` once. Do not rerun. Inspect the Run ID, Attempt, branch, commit, and changed paths. The official Action normally provides a PR creation link; create a Draft PR only after separate approval.
+10. Confirm the PR's latest head SHA, synthetic merge SHA, and `validate` result. Send the evidence for review. Review removal of no-longer-needed access.
 
 The Variables are gates, not proof of CEO approval. A change to a Variable is not an immediate kill switch for an already running Action. A successful test here does not prove integration with any product repository.
 

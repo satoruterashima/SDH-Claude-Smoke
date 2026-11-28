@@ -18,7 +18,8 @@ export default async function gate({ github, context, core, env }) {
   if (!Number.isSafeInteger(issueNumber) || issueNumber < 1 ||
       !/^[0-9a-f]{64}$/u.test(bodySha) ||
       !/^[0-9a-f]{40}$/u.test(mainSha) ||
-      env.AUTH_APPROVED !== "true" || env.COST_APPROVED !== "true") {
+      env.AUTH_APPROVED !== "true" || env.COST_APPROVED !== "true" ||
+      env.ENABLED !== "true") {
     return fail("APPROVED_VALUES_UNSET_OR_INVALID");
   }
 
@@ -53,7 +54,9 @@ export default async function gate({ github, context, core, env }) {
   }
 
   const { data: main } = await github.rest.repos.getBranch({ owner, repo, branch: "main" });
-  if (main.commit.sha !== mainSha) return fail("MAIN_SHA_CHANGED");
+  if (main.commit.sha !== mainSha || context.sha !== mainSha) {
+    return fail("MAIN_SHA_CHANGED");
+  }
 
   const comments = await github.paginate(github.rest.issues.listComments, {
     owner, repo, issue_number: issueNumber, per_page: 100,
