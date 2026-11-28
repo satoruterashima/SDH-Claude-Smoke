@@ -8,9 +8,9 @@ permissions: {}
 
 jobs:
   preflight:
-    # Initial OFF. Enable only in a separately approved PR.
+    # Initial OFF: the repository variable is unset until separately approved.
     if: >-
-      false &&
+      vars.SDH_V2_006_ENABLED == 'true' &&
       github.repository == 'satoruterashima/SDH-Claude-Smoke' &&
       github.actor == 'satoruterashima' &&
       github.triggering_actor == 'satoruterashima' &&
@@ -45,15 +45,16 @@ jobs:
           APPROVED_MAIN_SHA: ${{ vars.SDH_V2_006_MAIN_SHA }}
           AUTH_APPROVED: ${{ vars.SDH_V2_006_AUTH_APPROVED }}
           COST_APPROVED: ${{ vars.SDH_V2_006_COST_APPROVED }}
+          ENABLED: ${{ vars.SDH_V2_006_ENABLED }}
         with:
           script: |
             const { default: gate } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/claude-issue-smoke-gate.mjs`);
             await gate({ github, context, core, env: process.env });
 
   claude:
-    # Initial OFF. A successful preflight and separate activation are required.
+    # Initial OFF. A successful preflight and explicit enablement are required.
     if: >-
-      false &&
+      vars.SDH_V2_006_ENABLED == 'true' &&
       needs.preflight.result == 'success' &&
       github.repository == 'satoruterashima/SDH-Claude-Smoke' &&
       github.actor == 'satoruterashima' &&
@@ -95,6 +96,7 @@ jobs:
           APPROVED_MAIN_SHA: ${{ vars.SDH_V2_006_MAIN_SHA }}
           AUTH_APPROVED: ${{ vars.SDH_V2_006_AUTH_APPROVED }}
           COST_APPROVED: ${{ vars.SDH_V2_006_COST_APPROVED }}
+          ENABLED: ${{ vars.SDH_V2_006_ENABLED }}
         with:
           script: |
             const { default: gate } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/claude-issue-smoke-gate.mjs`);

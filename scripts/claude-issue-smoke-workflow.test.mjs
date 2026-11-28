@@ -30,13 +30,14 @@ async function runGate(change = {}) {
     comment, ...change.payload,
   };
   const context = {
-    repo: { owner, repo }, eventName: "issue_comment", actor: owner,
+    repo: { owner, repo }, eventName: "issue_comment", actor: owner, sha: mainSha,
     payload, ...change.context,
   };
   const env = {
     ACTOR_ID: String(userId), TRIGGERING_ACTOR: owner, RUN_ATTEMPT: "1",
     APPROVED_ISSUE_NUMBER: String(issueNumber), APPROVED_BODY_SHA256: digest,
     APPROVED_MAIN_SHA: mainSha, AUTH_APPROVED: "true", COST_APPROVED: "true",
+    ENABLED: "true",
     ...change.env,
   };
   const listComments = () => {};
@@ -69,8 +70,9 @@ async function runGate(change = {}) {
   return { result, failures, outputs };
 }
 
-test("both jobs are initially disabled and regate after concurrency", () => {
-  assert.equal((workflow.match(/\n\s+false &&/gu) ?? []).length, 2);
+test("both jobs require explicit enablement and regate after concurrency", () => {
+  assert.equal((workflow.match(/\n\s+vars\.SDH_V2_006_ENABLED == 'true' &&/gu) ?? []).length, 2);
+  assert.equal((workflow.match(/ENABLED: \$\{\{ vars\.SDH_V2_006_ENABLED \}\}/gu) ?? []).length, 2);
   assert.match(workflow, /needs\.preflight\.result == 'success'/u);
   assert.match(workflow, /claude:[\s\S]*?concurrency:[\s\S]*?Revalidate request immediately before Claude[\s\S]*?Run official Claude Code Action/u);
   assert.equal((workflow.match(/claude-issue-smoke-gate\.mjs/gu) ?? []).length, 2);
@@ -87,6 +89,9 @@ test("actual gate accepts only the approved snapshot", async () => {
 });
 
 for (const [name, change] of [
+  ["missing enablement", { env: { ENABLED: "" } }],
+  ["disabled", { env: { ENABLED: "false" } }],
+  ["enabled without other approval", { env: { AUTH_APPROVED: "" } }],
   ["missing approval", { env: { APPROVED_BODY_SHA256: "" } }],
   ["missing auth approval", { env: { AUTH_APPROVED: "" } }],
   ["missing cost approval", { env: { COST_APPROVED: "" } }],
@@ -101,6 +106,7 @@ for (const [name, change] of [
   ["wrong trigger", { comment: { body: `${trigger} ` } }],
   ["Issue edited after approval", { issue: { body: `${body}\nnew text` } }],
   ["main changed", { actualMainSha: "a".repeat(40) }],
+  ["workflow SHA differs from approved main", { context: { sha: "a".repeat(40) } }],
   ["duplicate request", { comments: [
     { id: 7, body: trigger, user: { id: userId } },
     { id: 8, body: trigger, user: { id: userId } },
