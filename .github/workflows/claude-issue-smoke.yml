@@ -68,6 +68,7 @@ jobs:
       vars.SDH_V2_006_AUTH_APPROVED == 'true' &&
       vars.SDH_V2_006_COST_APPROVED == 'true'
     needs: preflight
+    environment: claude-smoke
     concurrency:
       group: claude-issue-smoke-${{ github.repository }}
       cancel-in-progress: false
