@@ -70,12 +70,15 @@ async function runGate(change = {}) {
   return { result, failures, outputs };
 }
 
-test("both jobs require explicit enablement and regate after concurrency", () => {
-  assert.equal((workflow.match(/\n\s+vars\.SDH_V2_006_ENABLED == 'true' &&/gu) ?? []).length, 2);
-  assert.equal((workflow.match(/ENABLED: \$\{\{ vars\.SDH_V2_006_ENABLED \}\}/gu) ?? []).length, 2);
+test("all jobs require explicit enablement and whole-run concurrency", () => {
+  assert.equal((workflow.match(/\n\s+vars\.SDH_V2_006_ENABLED == 'true' &&/gu) ?? []).length, 3);
+  assert.equal((workflow.match(/ENABLED: \$\{\{ vars\.SDH_V2_006_ENABLED \}\}/gu) ?? []).length, 3);
   assert.match(workflow, /needs\.preflight\.result == 'success'/u);
-  assert.match(workflow, /claude:[\s\S]*?concurrency:[\s\S]*?Revalidate request immediately before Claude[\s\S]*?Run official Claude Code Action/u);
-  assert.equal((workflow.match(/claude-issue-smoke-gate\.mjs/gu) ?? []).length, 2);
+  assert.match(workflow, /^concurrency:\s*$/mu);
+  assert.match(workflow, /queue: max/u);
+  assert.match(workflow, /claude-smoke-ignored-\{0\}/u);
+  assert.match(workflow, /claude:[\s\S]*?Revalidate request immediately before Claude[\s\S]*?Run official Claude Code Action/u);
+  assert.equal((workflow.match(/claude-issue-smoke-gate\.mjs/gu) ?? []).length, 3);
   assert.doesNotMatch(workflow, /anthropic_api_key:|show_full_output: 'true'|display_report: 'true'/u);
   assert.doesNotMatch(workflow, /pull_request_target:|workflow_run:|workflow_dispatch:/u);
   assert.match(workflow, /github\.repository == 'satoruterashima\/SDH-Claude-Smoke'/u);
@@ -83,14 +86,23 @@ test("both jobs require explicit enablement and regate after concurrency", () =>
 
 test("only the Claude job uses the protected Environment and OAuth Secret", () => {
   const preflight = workflow.split(/^  preflight:\s*$/mu)[1]?.split(/^  claude:\s*$/mu)[0];
-  const claude = workflow.split(/^  claude:\s*$/mu)[1];
-  assert.ok(preflight && claude);
+  const claude = workflow.split(/^  claude:\s*$/mu)[1]?.split(/^  publish:\s*$/mu)[0];
+  const publish = workflow.split(/^  publish:\s*$/mu)[1];
+  assert.ok(preflight && claude && publish);
   assert.doesNotMatch(preflight, /^    environment:|secrets\./mu);
   assert.match(claude, /^    environment: claude-smoke\s*$/mu);
   assert.equal((workflow.match(/^    environment:/gmu) ?? []).length, 1);
   assert.equal((workflow.match(/secrets\.CLAUDE_CODE_OAUTH_TOKEN/gu) ?? []).length, 1);
   assert.match(claude, /environment: claude-smoke[\s\S]*?Revalidate request immediately before Claude[\s\S]*?Run official Claude Code Action[\s\S]*?claude_code_oauth_token: \$\{\{ secrets\.CLAUDE_CODE_OAUTH_TOKEN \}\}/u);
   assert.doesNotMatch(claude, /anthropic_api_key:|ANTHROPIC_API_KEY/u);
+  assert.doesNotMatch(publish, /secrets\.|environment:|id-token: write/u);
+  assert.match(publish, /contents: write/u);
+  assert.match(publish, /issues: read[\s\S]*pull-requests: read/u);
+  assert.match(publish, /Revalidate request immediately before publishing[\s\S]*?claude-issue-smoke-gate\.mjs[\s\S]*?Create and verify only the validated result ref/u);
+  assert.match(publish, /persist-credentials: false/u);
+  assert.match(publish, /GITHUB_TOKEN: \$\{\{ github\.token \}\}/u);
+  assert.match(claude, /claude-issue-smoke-result\.mjs collect/u);
+  assert.match(publish, /claude-issue-smoke-result\.mjs publish/u);
 });
 
 test("actual gate accepts only the approved snapshot", async () => {

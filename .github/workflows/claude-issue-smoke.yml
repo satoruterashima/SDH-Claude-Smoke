@@ -6,6 +6,11 @@ on:
 
 permissions: {}
 
+concurrency:
+  group: ${{ github.repository == 'satoruterashima/SDH-Claude-Smoke' && github.actor == 'satoruterashima' && github.event.issue.number == fromJSON(vars.SDH_V2_006_ISSUE_NUMBER || '0') && github.event.comment.body == '/claude-run-v2-006-approved' && format('claude-smoke-{0}-{1}', github.repository, github.event.issue.number) || format('claude-smoke-ignored-{0}', github.event.comment.id) }}
+  cancel-in-progress: false
+  queue: max
+
 jobs:
   preflight:
     # Initial OFF: the repository variable is unset until separately approved.
@@ -68,10 +73,10 @@ jobs:
       vars.SDH_V2_006_AUTH_APPROVED == 'true' &&
       vars.SDH_V2_006_COST_APPROVED == 'true'
     needs: preflight
+    outputs:
+      content_base64: ${{ steps.result.outputs.content_base64 }}
+      content_sha256: ${{ steps.result.outputs.content_sha256 }}
     environment: claude-smoke
-    concurrency:
-      group: claude-issue-smoke-${{ github.repository }}
-      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 27
     permissions:
@@ -103,6 +108,7 @@ jobs:
             const { default: gate } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/claude-issue-smoke-gate.mjs`);
             await gate({ github, context, core, env: process.env });
       - name: Run official Claude Code Action
+        id: claude_action
         uses: anthropics/claude-code-action@4411a9e9b0283becf4b924f7bce360fd7756c78c # v1
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
@@ -119,10 +125,70 @@ jobs:
             --allowedTools Read,Edit,Write
           prompt: |
             Use only the approved Issue-body snapshot below.
-            Create or edit only docs/SDH-V2-006-claude-smoke.md.
+            Create docs/SDH-V2-006-claude-smoke.md as a real file in the checkout.
+            A prose response without that file is incomplete.
             Do not change any other path, push to main, merge, deploy,
             invoke Shell or external APIs, or use an API-key fallback.
             Stop and report any conflict or missing permission.
 
             Approved Issue body:
             ${{ steps.regate.outputs.approved_body }}
+      - name: Validate the one-file Claude result
+        id: result
+        env:
+          APPROVED_ISSUE_NUMBER: ${{ vars.SDH_V2_006_ISSUE_NUMBER }}
+          APPROVED_MAIN_SHA: ${{ vars.SDH_V2_006_MAIN_SHA }}
+        run: node scripts/claude-issue-smoke-result.mjs collect
+
+  publish:
+    if: >-
+      vars.SDH_V2_006_ENABLED == 'true' &&
+      vars.SDH_V2_006_AUTH_APPROVED == 'true' &&
+      vars.SDH_V2_006_COST_APPROVED == 'true' &&
+      needs.claude.result == 'success' &&
+      github.repository == 'satoruterashima/SDH-Claude-Smoke' &&
+      github.actor == 'satoruterashima' &&
+      github.triggering_actor == 'satoruterashima' &&
+      github.event_name == 'issue_comment' &&
+      github.event.action == 'created' &&
+      github.event.issue.pull_request == null &&
+      github.event.issue.number == fromJSON(vars.SDH_V2_006_ISSUE_NUMBER || '0') &&
+      github.event.comment.body == '/claude-run-v2-006-approved' &&
+      github.run_attempt == 1
+    needs: claude
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      issues: read
+      pull-requests: read
+    steps:
+      - name: Check out the approved main SHA with publisher credentials
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ vars.SDH_V2_006_MAIN_SHA }}
+          persist-credentials: false
+      - name: Revalidate request immediately before publishing
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
+        env:
+          ACTOR_ID: ${{ github.actor_id }}
+          TRIGGERING_ACTOR: ${{ github.triggering_actor }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          APPROVED_ISSUE_NUMBER: ${{ vars.SDH_V2_006_ISSUE_NUMBER }}
+          APPROVED_BODY_SHA256: ${{ vars.SDH_V2_006_BODY_SHA256 }}
+          APPROVED_MAIN_SHA: ${{ vars.SDH_V2_006_MAIN_SHA }}
+          AUTH_APPROVED: ${{ vars.SDH_V2_006_AUTH_APPROVED }}
+          COST_APPROVED: ${{ vars.SDH_V2_006_COST_APPROVED }}
+          ENABLED: ${{ vars.SDH_V2_006_ENABLED }}
+        with:
+          script: |
+            const { default: gate } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/claude-issue-smoke-gate.mjs`);
+            await gate({ github, context, core, env: process.env });
+      - name: Create and verify only the validated result ref
+        env:
+          APPROVED_ISSUE_NUMBER: ${{ vars.SDH_V2_006_ISSUE_NUMBER }}
+          APPROVED_MAIN_SHA: ${{ vars.SDH_V2_006_MAIN_SHA }}
+          CONTENT_BASE64: ${{ needs.claude.outputs.content_base64 }}
+          CONTENT_SHA256: ${{ needs.claude.outputs.content_sha256 }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/claude-issue-smoke-result.mjs publish
